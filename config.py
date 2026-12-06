@@ -3,6 +3,7 @@
 # ═══════════════════════════════════════════════════════════════════
 
 import os
+from urllib.parse import quote
 
 
 def _env(name: str, default: str = "") -> str:
@@ -41,16 +42,23 @@ BOT_STATUS_ENABLED    = True        # Bot ON/OFF status
 ADMIN_PORT     = int(_env("PORT", "3000"))   # Render sets PORT itself; 3000 locally
 
 # ── PayTM Payment API ──────────────────────────────────────────────
-# WARNING: if you leave QR_API_URL / VERIFY_API_URL unset, they fall back to the
-# developer's Cloudflare Worker (aimbotaxe4). Set your own before taking real payments.
-API_MID        = _env("API_MID")      # your PayTM merchant MID
-UPI_ID         = _env("UPI_ID")       # the UPI ID that must receive the money
+# ── PayTM auto-deposit API: paytm.anujbots.xyz ──────────────────────
+#   /qr.php      -> {"success": true, "order_id": "ORD_..", "qr_url": "https://..png"}
+#   /verify.php  -> {"status": "TXN_SUCCESS", "amount": "1.00", "paytm_reference": ".."}
+# verify.php needs your PayTM merchant KEY, so it is read from the environment
+# only. Never put it in GitHub - it can be used against your merchant account.
+API_MID             = _env("API_MID")             # PayTM merchant id
+UPI_ID              = _env("UPI_ID")              # the UPI id that receives money
+PAYTM_MERCHANT_KEY  = _env("PAYTM_MERCHANT_KEY")  # PayTM secret key (needed to verify)
+PAYTM_API_BASE      = _env("PAYTM_API_BASE", "https://paytm.anujbots.xyz").rstrip("/")
+PAYTM_MERCHANT_NAME = _env("PAYTM_MERCHANT_NAME", BOT_NAME)
+
 QR_API_URL     = _env("QR_API_URL",
-                      f"https://paytms.aimbotaxe4.workers.dev/?id={API_MID}&upi={UPI_ID}"
-                      if API_MID and UPI_ID else "")
+                      f"{PAYTM_API_BASE}/qr.php?upi={quote(UPI_ID)}&name={quote(PAYTM_MERCHANT_NAME)}"
+                      if UPI_ID else "")
 VERIFY_API_URL = _env("VERIFY_API_URL",
-                      f"https://paytmv.aimbotaxe4.workers.dev/?id={API_MID}"
-                      if API_MID else "")
+                      f"{PAYTM_API_BASE}/verify.php?merchantid={quote(API_MID)}&merchantkey={quote(PAYTM_MERCHANT_KEY)}"
+                      if API_MID and PAYTM_MERCHANT_KEY else "")
 
 # ── Auto-Promo Threshold ───────────────────────────────────────────
 PROMO_THRESHOLD = 5000   # ₹ total spend to trigger promo request

@@ -1145,7 +1145,7 @@ def handle_callback(call: types.CallbackQuery):
 
         try:
             r = requests.get(
-                f"{VERIFY_API_URL}&trn={track_id}",
+                f"{VERIFY_API_URL}&orderid={track_id}&trn={track_id}",
                 timeout=10)
             verify_data = r.json()
         except Exception as e:
@@ -1157,9 +1157,12 @@ def handle_callback(call: types.CallbackQuery):
             )
             return
 
-        # PayTM verify response: {"STATUS": "TXN_SUCCESS", "TXNID": "...", "TXNAMOUNT": "..."}
-        paytm_ok = isinstance(verify_data, dict) and verify_data.get("STATUS") == "TXN_SUCCESS"
-        txn_id  = verify_data.get("TXNID", "") if isinstance(verify_data, dict) else ""
+        # Accepts both shapes:
+        #   old worker {"STATUS":"TXN_SUCCESS","TXNID":..,"TXNAMOUNT":..}
+        #   anujbots   {"status":"TXN_SUCCESS","amount":"1.00","paytm_reference":..}
+        v = verify_data if isinstance(verify_data, dict) else {}
+        paytm_ok = (v.get("STATUS") or v.get("status")) == "TXN_SUCCESS"
+        txn_id  = v.get("TXNID") or v.get("paytm_reference") or v.get("transaction_id") or ""
         wallet  = j_read(WALLET_FILE)
         if not isinstance(wallet, dict):
             wallet = {"processed_txns": []}
@@ -1173,7 +1176,7 @@ def handle_callback(call: types.CallbackQuery):
             return
 
         if paytm_ok:
-            amount = float(verify_data.get("TXNAMOUNT", 0))
+            amount = float(v.get("TXNAMOUNT") or v.get("amount") or 0)
             cp = j_read(CP_FILE)
             cp["users"][uid]["balance"]     = round(float(cp["users"][uid].get("balance", 0)) + amount, 2)
             cp["users"][uid]["total_added"] = round(float(cp["users"][uid].get("total_added", 0)) + amount, 2)
@@ -2571,11 +2574,14 @@ def handle_message(message: types.Message):
             except:
                 pass
 
-            # PayTM API response: {"status": "success", "trackId": "...", "qrImageUrl": "..."}
-            if isinstance(res, dict) and res.get("status") == "success" \
-                    and res.get("trackId") and res.get("qrImageUrl"):
-                track_id = res["trackId"]
-                qr_image = res["qrImageUrl"]
+            # Accepts both shapes:
+            #   old worker {"status":"success","trackId":..,"qrImageUrl":..}
+            #   anujbots   {"success":true,"order_id":..,"qr_url":..}
+            res = res if isinstance(res, dict) else {}
+            qr_ok = res.get("status") == "success" or res.get("success") is True
+            track_id = res.get("trackId") or res.get("order_id")
+            qr_image = res.get("qrImageUrl") or res.get("qr_url")
+            if qr_ok and track_id and qr_image:
                 cp2 = j_read(CP_FILE)
                 cp2["users"][uid]["active_order"] = track_id
                 cp2["users"][uid]["wallet_qr_time"] = datetime.now().isoformat()
@@ -2623,18 +2629,19 @@ def handle_message(message: types.Message):
 
                         try:
                             verify_response = requests.get(
-                                f"{VERIFY_API_URL}&trn={track_id}",
+                                f"{VERIFY_API_URL}&orderid={track_id}&trn={track_id}",
                                 timeout=10)
                             verify_data = verify_response.json()
-                            # PayTM verify response: {"STATUS": "TXN_SUCCESS", "TXNID": "...", "TXNAMOUNT": "..."}
-                            if isinstance(verify_data, dict) and verify_data.get("STATUS") == "TXN_SUCCESS":
-                                txn_id = verify_data.get("TXNID", "")
+                            # Accepts both response shapes (old worker / anujbots).
+                            v = verify_data if isinstance(verify_data, dict) else {}
+                            if (v.get("STATUS") or v.get("status")) == "TXN_SUCCESS":
+                                txn_id = v.get("TXNID") or v.get("paytm_reference") or v.get("transaction_id") or ""
                                 wallet = j_read(WALLET_FILE)
                                 if not isinstance(wallet, dict):
                                     wallet = {"processed_txns": []}
 
                                 if txn_id and txn_id not in wallet.get("processed_txns", []):
-                                    amount = float(verify_data.get("TXNAMOUNT", 0))
+                                    amount = float(v.get("TXNAMOUNT") or v.get("amount") or 0)
                                     cp = j_read(CP_FILE)
                                     cp["users"][uid]["balance"]     = round(float(cp["users"][uid].get("balance", 0)) + amount, 2)
                                     cp["users"][uid]["total_added"] = round(float(cp["users"][uid].get("total_added", 0)) + amount, 2)

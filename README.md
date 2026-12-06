@@ -25,6 +25,7 @@ The shop logic, pricing, emojis and admin pages are unchanged.
 | `ADMIN_PIN` | a new PIN for the web panel |
 | `API_MID` | your PayTM merchant MID |
 | `UPI_ID` | the UPI ID that must receive customer money |
+| `PAYTM_MERCHANT_KEY` | your PayTM secret key - required, the new verify.php needs it |
 | `ADMIN_USERNAME` | your Telegram @handle, without the @ (optional) |
 | `FLASK_SECRET` | optional; any long random string |
 
